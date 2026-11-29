@@ -185,31 +185,44 @@ En *Approximate Algorithms for the 0/1 Knapsack Problem* (1975), Sahni parametri
 4. Devolver la mejor solución hallada entre todos los subconjuntos $M$.
 
 ### 6.3. Demostración de la garantía $z_{A_k} > \frac{k}{k+1} z^*$ (para $k \ge 1$)
-Sea $O$ una solución óptima de valor $z^*$.
+
+**Intuición general (sin fórmulas):** el recorrido voraz llena la mochila con eficiencia y su único punto débil es el valor de **un solo ítem** que queda bloqueado en la capacidad residual final. Si de antemano se colocan en la mochila los $k$ ítems de mayor beneficio de la solución óptima, cualquier ítem óptimo restante puede valer como máximo $\frac{1}{k+1}$ del beneficio total (porque existen al menos $k + 1$ ítems distintos en el óptimo con beneficio mayor o igual al suyo). Como $A_k$ enumera todos los subconjuntos factibles de tamaño $\le k$, en alguna iteración acierta exactamente esos $k$ ítems; en esa iteración el completado voraz pierde menos de $\frac{1}{k+1}$ del óptimo y retiene más de $1 - \frac{1}{k+1} = \frac{k}{k+1}$. Al devolver el mejor resultado entre todas las iteraciones, el valor final queda acotado por esa garantía.
+
+**Demostración formal:** sea $O$ una solución óptima de valor $z^*$.
 
 1. **Caso $|O| \le k$:** el algoritmo evalúa explícitamente $M = O$ y devuelve el óptimo exacto ($z_{A_k} = z^*$).
 2. **Caso $|O| > k$:** sea $M^* \subset O$ el subconjunto formado por los **$k$ ítems de mayor beneficio** de $O$. Como $|M^*| = k$ y $w(M^*) \le W$, el algoritmo evalúa $M^*$ y ejecuta el completado voraz $G$ sobre $\{1, \dots, n\} \setminus M^*$ con capacidad restante $R = W - w(M^*)$.
 3. Si el completado voraz acepta todos los ítems de $O \setminus M^*$, entonces $p(G) \ge p(O \setminus M^*)$ y $z_{A_k} = z^*$. En caso contrario, sea $j^*$ el **primer** ítem de $O \setminus M^*$ (en orden de eficiencia) que es rechazado por no caber en la capacidad disponible, y sea $G_1 \subseteq G$ el conjunto de ítems aceptados por el voraz antes de evaluar $j^*$.
-   - Como el recorrido sigue el orden de eficiencia y $w(G_1) + w_{j^*} > R$, el conjunto $G_1$ junto con una fracción $\theta = \frac{R - w(G_1)}{w_{j^*}} \in [0, 1)$ del ítem $j^*$ constituye el óptimo de la relajación lineal sobre los ítems disponibles $\{1, \dots, n\} \setminus M^*$ para capacidad $R$.
-   - Dado que $O \setminus M^*$ es una solución entera factible para ese mismo subproblema de capacidad $R$, su beneficio está acotado por dicho óptimo fraccionario:
+   - Considérese el subuniverso $U = G_1 \cup (O \setminus M^*)$ con capacidad $R$. Por definición de $j^*$ como el primer rechazado, todos los ítems de $O \setminus M^*$ anteriores a $j^*$ fueron aceptados dentro de $G_1$, por lo que ningún ítem de $U$ es salteado antes de $j^*$. Además, todo ítem en $G_1$ tiene eficiencia $\ge \frac{p_{j^*}}{w_{j^*}}$ y todo ítem de $(O \setminus M^*) \setminus G_1$ tiene eficiencia $\le \frac{p_{j^*}}{w_{j^*}}$, incluso si el recorrido voraz hubiera descartado previamente otros ítems ajenos a $O$.
+   - Como $w(G_1) \le R < w(G_1) + w_{j^*}$, el conjunto $G_1$ junto con una fracción $\theta = \frac{R - w(G_1)}{w_{j^*}} \in [0, 1)$ del ítem $j^*$ constituye exactamente el óptimo de la relajación lineal de Dantzig sobre $U$ para capacidad $R$.
+   - Dado que $O \setminus M^*$ es una solución entera factible dentro de $U$ para esa capacidad $R$, su beneficio está acotado por dicho óptimo fraccionario:
      $$p(O \setminus M^*) \le p(G_1) + \theta p_{j^*} < p(G_1) + p_{j^*} \le p(G) + p_{j^*}$$
    - Sumando $p(M^*)$ a ambos miembros:
      $$z^* = p(M^*) + p(O \setminus M^*) < p(M^*) + p(G) + p_{j^*} \le z_{A_k} + p_{j^*} \implies z^* - z_{A_k} < p_{j^*}$$
-4. Por construcción, los $k$ ítems de $M^*$ tienen cada uno beneficio mayor o igual que $p_{j^*}$ (ya que $j^* \in O \setminus M^*$). Al ser $k+1$ ítems distintos dentro de $O$:
+4. Por construcción, los $k$ ítems de $M^*$ fueron elegidos por tener mayor beneficio que el resto de $O$, de modo que cada ítem en $M^*$ tiene beneficio mayor o igual que $p_{j^*}$ (si $M^*$ se hubiera seleccionado por eficiencia o por peso en lugar de por beneficio, $j^*$ podría superar en valor a los ítems de $M^*$ y este paso no sería válido). Al ser $k+1$ ítems distintos dentro de $O$:
    $$(k + 1)\,p_{j^*} \le p(M^*) + p_{j^*} \le p(O) = z^* \implies p_{j^*} \le \frac{z^*}{k+1}$$
 
 Combinando ambos resultados:
 
 $$z_{A_k} > z^* - \frac{z^*}{k+1} = \frac{k}{k+1}\,z^*$$
 
-### 6.4. Complejidad temporal, espacial y puente con el Problema 2
-- **Complejidad temporal:** ordenar los ítems cuesta $O(n \log n)$. La cantidad de subconjuntos de tamaño a lo sumo $k$ es $\sum_{j=0}^{k} \binom{n}{j} = O(n^k)$, y cada completado voraz recorre a lo sumo $n$ elementos en $O(n)$. Para todo $k \ge 1$ fijo, el costo total es $O(n^{k+1})$.
+### 6.4. Complejidad temporal, espacial, caso límite $k = n$ y puente con el Problema 2
+- **Complejidad temporal (para $k$ fijo):** ordenar los ítems cuesta $O(n \log n)$. La cantidad de subconjuntos de tamaño a lo sumo $k$ es $\sum_{j=0}^{k} \binom{n}{j} = O(n^k)$, y cada completado voraz recorre a lo sumo $n$ elementos en $O(n)$. Para todo $k \ge 1$ fijo, el costo total es $O(n^{k+1})$.
 - **Complejidad espacial:** $O(n)$ (solo se mantienen los vectores ordenados, la solución en curso y la mejor solución encontrada).
 - **Relación con $k$ y diferencia con el P2 (FPTAS):**
   - $k = 1$: garantía $> \frac{1}{2} z^*$ en $O(n^2)$.
   - $k = 2$: garantía $> \frac{2}{3} z^*$ en $O(n^3)$.
   - Para garantizar un error relativo a lo sumo $\varepsilon$ (es decir, $z \ge (1 - \varepsilon) z^*$), se requiere $\frac{k}{k+1} \ge 1 - \varepsilon$, es decir $k = \lceil 1/\varepsilon \rceil - 1$. Esto da tiempo $O(n^{\lceil 1/\varepsilon \rceil})$: es un **PTAS** (*Polynomial-Time Approximation Scheme*), polinomial en $n$ para $\varepsilon$ fijo, pero **exponencial en $1/\varepsilon$**.
   - Justamente esa limitación motiva el **Problema 2** del TP2 ("algoritmo arbitrariamente bueno", esquema de Ibarra y Kim, 1975): mediante escalado de beneficios y la programación dinámica alternativa del TP1, se logra un **FPTAS** (*Fully Polynomial-Time Approximation Scheme*), que es polinomial tanto en $n$ como en $1/\varepsilon$.
+- **Caso límite $k = n$ (y $k = n - 1$):**
+  - **Optimalidad exacta:** con $k = n$ (y de hecho ya desde $k = n - 1$) el algoritmo devuelve siempre el óptimo exacto. Si $|O| \le n - 1$, el subconjunto $O$ es enumerado de forma explícita en el Caso 1; si $|O| = n$ (caben todos los ítems en la mochila), ya con $M = \emptyset$ el barrido voraz incorpora los $n$ ítems al no existir distractores externos. En cambio, $k = |O| - 1$ no basta en general, como muestra el ejemplo de §7 ($|O| = 2$ con $\{2, 3\}$, donde $A_1$ obtiene $49 < 51$).
+  - **Trampa de complejidad:** la cota $\sum_{j=0}^{k} \binom{n}{j} = O(n^k)$ solo rige cuando $k$ es constante. Si se permite crecer $k$ hasta $n$, la suma exacta es $\sum_{j=0}^{n} \binom{n}{j} = 2^n$, por lo que la complejidad resulta **$O(n \cdot 2^n)$** (degenerando en fuerza bruta con el sobrecosto del barrido voraz) y no $O(n^{n+1})$.
+
+| Valor de $k$ | Comportamiento de $A_k$ | Complejidad | Calidad garantizada |
+| :---: | :--- | :---: | :--- |
+| $k = 0$ | Greedy puro (sin subconjuntos no vacíos) | $O(n \log n)$ | Sin garantía constante |
+| $k \ge 1$ fijo | Esquema de Sahni $A_k$ (PTAS) | $O(n^{k+1})$ | Garantía $> \frac{k}{k+1} = 1 - \frac{1}{k+1}$ |
+| $k = n - 1$ o $k = n$ | Fuerza bruta sobre el espacio completo | $O(n \cdot 2^n)$ | Óptimo exacto ($100\,\%$) |
 
 ---
 
@@ -265,6 +278,9 @@ En instancias no correlacionadas generadas uniformemente, al crecer $n$ la distr
 
 **5. ¿En qué se diferencia el algoritmo de Sahni (1975) del algoritmo del Problema 2?**
 El esquema $A_k$ de Sahni (1975) es un **PTAS** con complejidad $O(n^{k+1}) = O(n^{\lceil 1/\varepsilon \rceil})$: es polinomial en $n$ cuando $\varepsilon$ está fijo, pero exponencial en $1/\varepsilon$. En cambio, el algoritmo del Problema 2 (Ibarra y Kim, 1975) es un **FPTAS** que escala beneficios y aplica programación dinámica para ser polinomial tanto en $n$ como en $1/\varepsilon$.
+
+**6. Si la garantía de Sahni es $\frac{k}{k+1}$, ¿por qué con $k = n$ devuelve el óptimo exacto en lugar de $\frac{n}{n+1} z^*$?**
+Porque la cota $\frac{k}{k+1} z^*$ surge exclusivamente del Caso 2 de la demostración ($|O| > k$). Con $k = n$ (y ya desde $k = n - 1$), el Caso 2 es imposible: o bien $|O| \le n - 1$ y $O$ se enumera explícitamente en el Caso 1, o bien $|O| = n$ y $M = \emptyset$ completa los $n$ ítems de manera voraz. Sin embargo, al hacer $k = n$ deja de valer la hipótesis de $k$ constante: $\sum_{j=0}^{n} \binom{n}{j} = 2^n$, por lo que el algoritmo degenera en fuerza bruta de orden $O(n \cdot 2^n)$ en lugar de $O(n^{k+1})$.
 
 ---
 

@@ -1,20 +1,29 @@
-"""Greedy del TP1 (Ej 2), que es tambien el algoritmo de Sahni (1975).
+"""Greedy del TP1 (Ej 2), alias "Greedy 2.0": linea base con garantia 1/2.
 
 Algoritmo: ordenar por beneficio/peso descendente, llenar mientras entre
 (prefijo greedy), y si hay un elemento critico que no entra, comparar el
 beneficio del prefijo contra el beneficio de ese elemento solo. Se devuelve el
 mejor de los dos.
 
-Esa ultima comparacion es exactamente el algoritmo de aproximacion de Sahni
-(1975) para la mochila 0/1: el prefijo greedy no es optimo porque el elemento
-critico "tapa" la capacidad sobrante, y quedarse con el critico solo garantiza
-al menos la mitad del optimo. Por eso este archivo lo usan P1 (como algoritmo
-de Sahni) y P3 (como linea base Greedy del TP1).
+Esa comparacion final es la que da la garantia de calidad 1/2 (el "Greedy 2.0"
+de las slides de la materia): el prefijo greedy no es optimo porque el elemento
+critico "tapa" la capacidad sobrante, y como z* < z_prefijo + p_critico,
+quedarse con el mayor de los dos garantiza al menos z*/2.
 
-ADVERTENCIA sobre la version vista en clase: si la catedra presenta a Sahni con
-el redondeo explicito de la cota de relajacion lineal, hay que confirmarlo
-antes del informe; el codigo de aca es la version del TP1, que no calcula la
-cota.
+Esto NO es el algoritmo de Sahni (1975) que pide el Problema 1. Lo que la
+catedra presenta como Sahni (1975) es el esquema A_k: ordenar por eficiencia y,
+para todo subconjunto M de a lo sumo k elementos (factible), meterlo a la
+fuerza y completar el resto vorazmente siguiendo el orden de eficiencia; tiene
+complejidad O(n^(k+1)) y garantia z > k/(k+1) * z*. Es un PTAS, no un greedy.
+Su implementacion vive en `p1/sahni.py`.
+
+Relacion entre ambos, util como invariante de test: A_k con k >= 1 devuelve
+siempre un valor mayor o igual que el de este greedy, porque el esquema evalua
+M vacio (barrido voraz, que incluye al prefijo greedy y puede sumar mas) y
+M = {critico} (que da al menos p_critico).
+
+Este archivo es, entonces, la linea base "Greedy (aproximado)" que pide el P4
+y la referencia de calidad practica del P1, no el algoritmo del P1.
 
 Diferencias deliberadas con el TP1 (dos, ambas corregidas aca):
 
