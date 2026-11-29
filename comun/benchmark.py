@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import csv
 import importlib.util
+import math
 import sys
 import time
 from pathlib import Path
@@ -88,6 +89,16 @@ def parsear_tamanos(valor: str | None) -> set[int] | None:
     return tamanos or None
 
 
+def tiene_instancias_mochila(directorio: Path) -> bool:
+    """Indica si `directorio` contiene archivos directos `mochila<N>.txt`."""
+    if not directorio.is_dir():
+        return False
+    return any(
+        archivo.stem[len("mochila") :].isdigit()
+        for archivo in directorio.glob("mochila*.txt")
+    )
+
+
 def descubrir_instancias(
     data_dir: Path,
     filtro_tamanos: set[int] | None = None,
@@ -144,25 +155,35 @@ def medir_pl(
     pesos: list[int],
     benef: list[int],
     runs: int,
+    umbral_corte_s: float = 5.0,
 ) -> tuple[int, float, float, float]:
-    """Ejecuta PuLP `resolver_mochila` `runs` veces y promedia tiempos total, modelo y solver."""
+    """Ejecuta PuLP `resolver_mochila` hasta `runs` veces y promedia tiempos.
+
+    Si una corrida supera `umbral_corte_s` segundos, corta anticipadamente para
+    evitar demoras excesivas en instancias combinatoriamente difíciles.
+    """
     if runs < 1:
         raise ValueError("La cantidad de corridas debe ser al menos 1.")
     t_total_acum = 0.0
     t_modelo_acum = 0.0
     t_solver_acum = 0.0
     val_opt = 0
+    completadas = 0
     for _ in range(runs):
         inicio = time.perf_counter()
         val_opt, _, t_modelo, t_solver = resolver_mochila(cap, pesos, benef)
-        t_total_acum += time.perf_counter() - inicio
+        t_iter = time.perf_counter() - inicio
+        t_total_acum += t_iter
         t_modelo_acum += t_modelo
         t_solver_acum += t_solver
+        completadas += 1
+        if t_iter > umbral_corte_s:
+            break
     return (
         val_opt,
-        t_total_acum / runs,
-        t_modelo_acum / runs,
-        t_solver_acum / runs,
+        t_total_acum / completadas,
+        t_modelo_acum / completadas,
+        t_solver_acum / completadas,
     )
 
 
@@ -242,6 +263,7 @@ def graficar_pl(
     out_dir: Path,
     sizes: np.ndarray,
     tiempos_pl: dict[int, tuple[float, float, float]],
+    sufijo_titulo: str = "",
 ) -> None:
     """Grafica tiempos total, armado de modelo y solver CBC para programación lineal."""
     fig, ax = plt.subplots()
@@ -265,7 +287,7 @@ def graficar_pl(
         linestyle=":",
         label="Solver CBC",
     )
-    ax.set_title("Programación lineal exacta (PuLP / CBC)")
+    ax.set_title(f"Programación lineal exacta (PuLP / CBC){sufijo_titulo}")
     ax.set_xlabel("Tamaño de entrada (n)")
     ax.set_ylabel("Tiempo de ejecución (s)")
     ax.grid(True, alpha=0.3)
@@ -279,6 +301,7 @@ def graficar_comparacion_tiempos(
     out_dir: Path,
     sizes: np.ndarray,
     series: list[tuple[str, dict[int, float]]],
+    sufijo_titulo: str = "",
 ) -> None:
     """Grafica los cuatro métodos juntos en escala log-log."""
     fig, ax = plt.subplots()
@@ -286,7 +309,7 @@ def graficar_comparacion_tiempos(
         ax.plot(sizes, [tiempos[int(n)] for n in sizes], marker="o", label=etiqueta)
     ax.set_xscale("log")
     ax.set_yscale("log")
-    ax.set_title("P1: comparación de tiempos (mismas instancias)")
+    ax.set_title(f"P1: comparación de tiempos (mismas instancias){sufijo_titulo}")
     ax.set_xlabel("Tamaño de entrada (n)")
     ax.set_ylabel("Tiempo de ejecución (s)")
     ax.grid(True, which="both", alpha=0.3)
@@ -301,6 +324,7 @@ def graficar_comparacion_valores(
     sizes: np.ndarray,
     ratios: dict[str, dict[int, float]],
     k: int,
+    sufijo_titulo: str = "",
 ) -> None:
     """Grafica la relación valor / óptimo exacto de Sahni, Martello-Toth y LP."""
     fig, ax = plt.subplots()
@@ -312,12 +336,110 @@ def graficar_comparacion_valores(
     for clave, etiqueta in etiquetas:
         ax.plot(sizes, [ratios[clave][int(n)] for n in sizes], marker="o", label=etiqueta)
     ax.axhline(1.0, color="black", linewidth=0.9, linestyle="--", label="Óptimo exacto (1.0)")
-    ax.set_title("P1: calidad relativa respecto del óptimo exacto (valor / óptimo)")
+    ax.set_title(f"P1: calidad relativa respecto del óptimo exacto{sufijo_titulo}")
     ax.set_xlabel("Tamaño de entrada (n)")
     ax.set_ylabel("valor / óptimo")
     ax.grid(True, alpha=0.3)
     ax.legend()
     fig.savefig(out_dir / "grafico_comparacion_valores.png", dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+
+def graficar_familias_valores(
+    out_dir: Path,
+    filas_por_familia: dict[str, list[dict[str, Any]]],
+    k: int,
+) -> None:
+    """Grafica comparativa de calidad (valor / óptimo) por familia en subgráficos."""
+    familias = list(filas_por_familia)
+    n_fam = len(familias)
+    ncols = 1 if n_fam == 1 else 2
+    nrows = math.ceil(n_fam / ncols)
+
+    fig, axes = plt.subplots(nrows, ncols, figsize=(6.2 * ncols, 4.3 * nrows), squeeze=False)
+    for idx, familia in enumerate(familias):
+        ax = axes[idx // ncols][idx % ncols]
+        filas = filas_por_familia[familia]
+        ns = [fila["N"] for fila in filas]
+        ax.plot(ns, [fila["ratio_sahni"] for fila in filas], marker="o", label=f"Sahni (k={k})")
+        ax.plot(
+            ns,
+            [fila["ratio_martello_toth"] for fila in filas],
+            marker="s",
+            label="Martello-Toth (U2)",
+        )
+        ax.plot(
+            ns,
+            [fila["ratio_lp_entera"] for fila in filas],
+            marker="^",
+            linestyle="--",
+            label="Relajación lineal entera",
+        )
+        ax.axhline(1.0, color="black", linewidth=0.9, linestyle=":", label="Óptimo (1.0)")
+        ax.set_title(familia)
+        ax.set_xlabel("Tamaño de entrada (n)")
+        ax.set_ylabel("valor / óptimo")
+        ax.grid(True, alpha=0.3)
+        ax.legend(fontsize=8)
+
+    for idx in range(n_fam, nrows * ncols):
+        axes[idx // ncols][idx % ncols].set_visible(False)
+
+    fig.suptitle(f"P1: calidad relativa por familia de instancias (k={k})", fontsize=13)
+    fig.tight_layout(rect=(0, 0, 1, 0.96))
+    fig.savefig(out_dir / "grafico_familias_valores.png", dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+
+def graficar_familias_tiempos(
+    out_dir: Path,
+    filas_por_familia: dict[str, list[dict[str, Any]]],
+    k: int,
+) -> None:
+    """Grafica comparativa de tiempos en escala log-log por familia en subgráficos."""
+    familias = list(filas_por_familia)
+    n_fam = len(familias)
+    ncols = 1 if n_fam == 1 else 2
+    nrows = math.ceil(n_fam / ncols)
+
+    fig, axes = plt.subplots(nrows, ncols, figsize=(6.2 * ncols, 4.3 * nrows), squeeze=False)
+    for idx, familia in enumerate(familias):
+        ax = axes[idx // ncols][idx % ncols]
+        filas = filas_por_familia[familia]
+        ns = [fila["N"] for fila in filas]
+        ax.plot(ns, [fila["t_sahni_s"] for fila in filas], marker="o", label=f"Sahni (k={k})")
+        ax.plot(
+            ns,
+            [fila["t_lp_s"] for fila in filas],
+            marker="^",
+            label="Relajación lineal",
+        )
+        ax.plot(
+            ns,
+            [fila["t_martello_toth_s"] for fila in filas],
+            marker="s",
+            label="Martello-Toth (U2)",
+        )
+        ax.plot(
+            ns,
+            [fila["t_pl_total_s"] for fila in filas],
+            marker="d",
+            label="PL exacta (PuLP/CBC)",
+        )
+        ax.set_xscale("log")
+        ax.set_yscale("log")
+        ax.set_title(familia)
+        ax.set_xlabel("Tamaño de entrada (n)")
+        ax.set_ylabel("Tiempo de ejecución (s)")
+        ax.grid(True, which="both", alpha=0.3)
+        ax.legend(fontsize=8)
+
+    for idx in range(n_fam, nrows * ncols):
+        axes[idx // ncols][idx % ncols].set_visible(False)
+
+    fig.suptitle(f"P1: tiempos de ejecución por familia (escala log-log, k={k})", fontsize=13)
+    fig.tight_layout(rect=(0, 0, 1, 0.96))
+    fig.savefig(out_dir / "grafico_familias_tiempos.png", dpi=150, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -353,7 +475,7 @@ def construir_parser() -> argparse.ArgumentParser:
         "--data-dir",
         type=Path,
         default=DATA_DIR,
-        help=f"Directorio de instancias mochila*.txt (por defecto: {DATA_DIR}).",
+        help=f"Directorio de instancias o carpetas de familias (por defecto: {DATA_DIR}).",
     )
     parser.add_argument(
         "--out-dir",
@@ -364,20 +486,27 @@ def construir_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> None:
-    args = construir_parser().parse_args(argv)
-    if args.k < 0:
-        raise ValueError("--k debe ser mayor o igual a 0.")
-
-    filtro_tamanos = parsear_tamanos(args.tamanos)
-    instancias = descubrir_instancias(args.data_dir, filtro_tamanos)
-    args.out_dir.mkdir(parents=True, exist_ok=True)
+def correr_directorio(
+    data_dir: Path,
+    out_dir: Path,
+    *,
+    k: int,
+    runs: int,
+    runs_cotas: int,
+    filtro_tamanos: set[int] | None,
+    etiqueta_familia: str | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Ejecuta el benchmark completo sobre un directorio con archivos `mochilaN.txt`."""
+    instancias = descubrir_instancias(data_dir, filtro_tamanos)
+    out_dir.mkdir(parents=True, exist_ok=True)
 
     sizes = np.array(sorted(instancias), dtype=int)
-    print(f"Instancias: {args.data_dir} (mochila*.txt)")
+    sufijo_titulo = f" [{etiqueta_familia}]" if etiqueta_familia else ""
+    encabezado = f"Familia: {etiqueta_familia} | " if etiqueta_familia else ""
+    print(f"{encabezado}Instancias: {data_dir} (mochila*.txt)")
     print(f"Tamaños medidos: {[int(n) for n in sizes]}")
-    print(f"Sahni k={args.k} | corridas={args.runs} | corridas cotas={args.runs_cotas}")
-    print(f"Salida: {args.out_dir}\n")
+    print(f"Sahni k={k} | corridas={runs} | corridas cotas={runs_cotas}")
+    print(f"Salida: {out_dir}\n")
 
     tiempos_sahni: dict[int, float] = {}
     tiempos_lp: dict[int, float] = {}
@@ -395,16 +524,16 @@ def main(argv: list[str] | None = None) -> None:
         cap, elems, pesos, benef = instancias[n]
 
         (val_sahni, sel_sahni), t_sahni = medir_funcion(
-            sahni_mochila, (elems, cap, args.k), args.runs
+            sahni_mochila, (elems, cap, k), runs
         )
         (lp_cont, lp_ent), t_lp = medir_funcion(
-            relajacion_lineal_mochila, (elems, cap), args.runs_cotas
+            relajacion_lineal_mochila, (elems, cap), runs_cotas
         )
         val_mt, t_mt = medir_funcion(
-            martello_toth_mochila, (elems, cap), args.runs_cotas
+            martello_toth_mochila, (elems, cap), runs_cotas
         )
         val_opt, t_pl_total, t_pl_modelo, t_pl_solver = medir_pl(
-            cap, pesos, benef, args.runs
+            cap, pesos, benef, runs
         )
 
         # Invariantes de factibilidad, ordenamiento de cotas y garantía de Sahni.
@@ -417,8 +546,8 @@ def main(argv: list[str] | None = None) -> None:
         assert lp_ent <= lp_cont + 1e-9, (
             f"LP entera ({lp_ent}) > LP continua ({lp_cont}) en n={n}"
         )
-        if args.k >= 1 and val_opt > 0:
-            cota_teorica = (args.k / (args.k + 1)) * val_opt
+        if k >= 1 and val_opt > 0:
+            cota_teorica = (k / (k + 1)) * val_opt
             assert val_sahni > cota_teorica, (
                 f"Garantía de Sahni violada en n={n}: {val_sahni} <= {cota_teorica}"
             )
@@ -443,7 +572,7 @@ def main(argv: list[str] | None = None) -> None:
             {
                 "N": n,
                 "capacidad_W": cap,
-                "k": args.k,
+                "k": k,
                 "sahni": val_sahni,
                 "optimo_pl": val_opt,
                 "martello_toth": val_mt,
@@ -469,39 +598,39 @@ def main(argv: list[str] | None = None) -> None:
         )
 
     # Escritura de CSVs.
-    comparativa_path = args.out_dir / "comparativa_valores.csv"
+    comparativa_path = out_dir / "comparativa_valores.csv"
     with comparativa_path.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=list(filas_comparativa[0].keys()))
         writer.writeheader()
         writer.writerows(filas_comparativa)
 
-    guardar_tiempos_csv(args.out_dir / "tiempos_sahni.csv", sizes, instancias, tiempos_sahni)
+    guardar_tiempos_csv(out_dir / "tiempos_sahni.csv", sizes, instancias, tiempos_sahni)
     guardar_tiempos_csv(
-        args.out_dir / "tiempos_relajacion_lineal.csv", sizes, instancias, tiempos_lp
+        out_dir / "tiempos_relajacion_lineal.csv", sizes, instancias, tiempos_lp
     )
     guardar_tiempos_csv(
-        args.out_dir / "tiempos_martello_toth.csv", sizes, instancias, tiempos_mt
+        out_dir / "tiempos_martello_toth.csv", sizes, instancias, tiempos_mt
     )
     guardar_tiempos_pl_csv(
-        args.out_dir / "tiempos_programacion_lineal.csv", sizes, instancias, tiempos_pl
+        out_dir / "tiempos_programacion_lineal.csv", sizes, instancias, tiempos_pl
     )
 
     # Ajustes teóricos y gráficos individuales.
     sizes_f = sizes.astype(float)
     trabajo_nlogn = sizes_f * np.log2(sizes_f)
-    if args.k == 0:
+    if k == 0:
         trabajo_sahni = trabajo_nlogn
         modelo_sahni = "c1*n*log2(n) + c2"
         etiqueta_sahni = "Ajuste $O(n \\log n)$"
-        titulo_sahni = "Sahni ($k=0$) — ajuste $O(n \\log n)$"
+        titulo_sahni = f"Sahni ($k=0$){sufijo_titulo} — ajuste $O(n \\log n)$"
     else:
-        trabajo_sahni = sizes_f ** (args.k + 1)
-        modelo_sahni = f"c1*n^{args.k + 1} + c2"
-        etiqueta_sahni = f"Ajuste $O(n^{{{args.k + 1}}})$"
-        titulo_sahni = f"Sahni ($k={args.k}$) — ajuste $O(n^{{{args.k + 1}}})$"
+        trabajo_sahni = sizes_f ** (k + 1)
+        modelo_sahni = f"c1*n^{k + 1} + c2"
+        etiqueta_sahni = f"Ajuste $O(n^{{{k + 1}}})$"
+        titulo_sahni = f"Sahni ($k={k}$){sufijo_titulo} — ajuste $O(n^{{{k + 1}}})$"
 
     c1_s, c2_s, err_s = ajustar_y_graficar(
-        out_dir=args.out_dir,
+        out_dir=out_dir,
         nombre_archivo="grafico_sahni.png",
         titulo=titulo_sahni,
         sizes=sizes,
@@ -511,9 +640,9 @@ def main(argv: list[str] | None = None) -> None:
         color_ajuste="r",
     )
     c1_lp, c2_lp, err_lp = ajustar_y_graficar(
-        out_dir=args.out_dir,
+        out_dir=out_dir,
         nombre_archivo="grafico_relajacion_lineal.png",
-        titulo="Relajación lineal (Dantzig) — ajuste $O(n \\log n)$",
+        titulo=f"Relajación lineal (Dantzig){sufijo_titulo} — ajuste $O(n \\log n)$",
         sizes=sizes,
         trabajo=trabajo_nlogn,
         tiempos=tiempos_lp,
@@ -521,9 +650,9 @@ def main(argv: list[str] | None = None) -> None:
         color_ajuste="g",
     )
     c1_mt, c2_mt, err_mt = ajustar_y_graficar(
-        out_dir=args.out_dir,
+        out_dir=out_dir,
         nombre_archivo="grafico_martello_toth.png",
-        titulo="Martello y Toth ($U_2$) — ajuste $O(n \\log n)$",
+        titulo=f"Martello y Toth ($U_2$){sufijo_titulo} — ajuste $O(n \\log n)$",
         sizes=sizes,
         trabajo=trabajo_nlogn,
         tiempos=tiempos_mt,
@@ -533,7 +662,7 @@ def main(argv: list[str] | None = None) -> None:
 
     resumen_ajustes = [
         {
-            "algoritmo": f"sahni_k{args.k}",
+            "algoritmo": f"sahni_k{k}",
             "modelo": modelo_sahni,
             "c1": c1_s,
             "c2": c2_s,
@@ -555,7 +684,7 @@ def main(argv: list[str] | None = None) -> None:
         },
     ]
 
-    resumen_path = args.out_dir / "resumen_ajustes.csv"
+    resumen_path = out_dir / "resumen_ajustes.csv"
     with resumen_path.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(
             f, fieldnames=["algoritmo", "modelo", "c1", "c2", "error_cuadratico"]
@@ -564,22 +693,29 @@ def main(argv: list[str] | None = None) -> None:
         writer.writerows(resumen_ajustes)
 
     # Gráficos comparativos y de PL.
-    graficar_pl(out_dir=args.out_dir, sizes=sizes, tiempos_pl=tiempos_pl)
+    graficar_pl(
+        out_dir=out_dir,
+        sizes=sizes,
+        tiempos_pl=tiempos_pl,
+        sufijo_titulo=sufijo_titulo,
+    )
     graficar_comparacion_tiempos(
-        out_dir=args.out_dir,
+        out_dir=out_dir,
         sizes=sizes,
         series=[
-            (f"Sahni (k={args.k})", tiempos_sahni),
+            (f"Sahni (k={k})", tiempos_sahni),
             ("Relajación lineal", tiempos_lp),
             ("Martello y Toth (U2)", tiempos_mt),
             ("PL exacta (PuLP/CBC)", {n: t[0] for n, t in tiempos_pl.items()}),
         ],
+        sufijo_titulo=sufijo_titulo,
     )
     graficar_comparacion_valores(
-        out_dir=args.out_dir,
+        out_dir=out_dir,
         sizes=sizes,
         ratios=ratios,
-        k=args.k,
+        k=k,
+        sufijo_titulo=sufijo_titulo,
     )
 
     print("\nResumen de ajustes:")
@@ -588,6 +724,79 @@ def main(argv: list[str] | None = None) -> None:
             f"  {fila['algoritmo']:20s} {fila['modelo']:20s} "
             f"c1={fila['c1']:.3e}  c2={fila['c2']:.3e}  error={fila['error_cuadratico']:.3e}"
         )
+    print()
+
+    return filas_comparativa, resumen_ajustes
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = construir_parser().parse_args(argv)
+    if args.k < 0:
+        raise ValueError("--k debe ser mayor o igual a 0.")
+
+    filtro_tamanos = parsear_tamanos(args.tamanos)
+
+    if tiene_instancias_mochila(args.data_dir):
+        correr_directorio(
+            args.data_dir,
+            args.out_dir,
+            k=args.k,
+            runs=args.runs,
+            runs_cotas=args.runs_cotas,
+            filtro_tamanos=filtro_tamanos,
+        )
+        return
+
+    if not args.data_dir.is_dir():
+        raise FileNotFoundError(f"No existe el directorio de datos: {args.data_dir}")
+
+    subdirectorios = [
+        sub
+        for sub in sorted(args.data_dir.iterdir())
+        if sub.is_dir() and tiene_instancias_mochila(sub)
+    ]
+    if not subdirectorios:
+        raise FileNotFoundError(
+            f"No se encontraron archivos mochilaN.txt ni subdirectorios de familias en {args.data_dir}"
+        )
+
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    filas_por_familia: dict[str, list[dict[str, Any]]] = {}
+    filas_consolidadas: list[dict[str, Any]] = []
+    ajustes_consolidados: list[dict[str, Any]] = []
+
+    for sub in subdirectorios:
+        filas_fam, ajustes_fam = correr_directorio(
+            sub,
+            args.out_dir / sub.name,
+            k=args.k,
+            runs=args.runs,
+            runs_cotas=args.runs_cotas,
+            filtro_tamanos=filtro_tamanos,
+            etiqueta_familia=sub.name,
+        )
+        filas_por_familia[sub.name] = filas_fam
+        for fila in filas_fam:
+            filas_consolidadas.append({"familia": sub.name, **fila})
+        for fila in ajustes_fam:
+            ajustes_consolidados.append({"familia": sub.name, **fila})
+
+    comparativa_familias_path = args.out_dir / "comparativa_familias.csv"
+    with comparativa_familias_path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(filas_consolidadas[0].keys()))
+        writer.writeheader()
+        writer.writerows(filas_consolidadas)
+
+    ajustes_familias_path = args.out_dir / "resumen_ajustes_familias.csv"
+    with ajustes_familias_path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(ajustes_consolidados[0].keys()))
+        writer.writeheader()
+        writer.writerows(ajustes_consolidados)
+
+    graficar_familias_valores(args.out_dir, filas_por_familia, args.k)
+    graficar_familias_tiempos(args.out_dir, filas_por_familia, args.k)
+
+    print(f"Consolidado de familias guardado en: {args.out_dir}")
 
 
 if __name__ == "__main__":

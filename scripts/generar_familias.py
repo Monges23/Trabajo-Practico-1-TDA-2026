@@ -12,7 +12,11 @@ sys.path.insert(0, str(RAIZ))
 from comun.crear_mochila import crear_mochila
 
 SEMILLA = 2026
-TAMANOS = [10, 20, 40, 80, 120, 160]
+TAMANOS_BASE = [10, 20, 40, 80, 120, 160]
+TAMANOS_CHICOS_P4 = [15, 22]
+# Los tamaños chicos se agregan al final para no alterar la secuencia RNG
+# de los seis tamaños base ya utilizados en P1 y P2.
+TAMANOS = TAMANOS_BASE + TAMANOS_CHICOS_P4
 DATOS = RAIZ / "datos"
 
 def escribir(ruta: pathlib.Path, capacidad: int, elems) -> None:
