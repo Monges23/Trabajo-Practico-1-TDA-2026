@@ -19,8 +19,8 @@ def parsear_mochila(archivo: str) -> tuple[list[tuple[int,int]], int, int]:
 
     elems = []
     for i, linea in enumerate(lineas[1:], start=2):
-        p, b = linea.split(",")
-        elems.append((int(p), int(b)))
+        peso, beneficio = linea.split(",")
+        elems.append((int(peso), int(beneficio)))
 
     n = len(elems)
     return elems, n, w
