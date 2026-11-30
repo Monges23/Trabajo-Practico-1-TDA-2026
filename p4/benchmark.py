@@ -237,6 +237,12 @@ def _verificar_factibilidad(
     nombre: str,
 ) -> None:
     """Valida que la selección sea factible y sume el beneficio reportado."""
+    # Ajuste: los algoritmos exactos del TP1 (fuerza bruta, backtracking y PD)
+    # devuelven solo el beneficio optimo sin reconstruir la seleccion (`None`),
+    # para medir sus tiempos reales sin overhead extra; su correccion queda
+    # verificada contra el optimo de Programacion Lineal en el bucle principal.
+    if seleccion is None:
+        return
     if not seleccion:
         assert valor == 0, f"{nombre} devolvió valor {valor} con selección vacía"
         return
